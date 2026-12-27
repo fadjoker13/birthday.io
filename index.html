@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Une petite surprise</title>
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta property="og:title" content="Une petite surprise">
+<meta property="og:description" content="Un code est nécessaire pour l'ouvrir.">
+<link rel="icon" href="data:,">
+<style>
+html,body{margin:0;min-height:100%;background:#000;color:#e8c987;font:16px/1.5 ui-monospace,Menlo,Consolas,monospace}
+body{min-height:100vh;min-height:100dvh;display:grid;place-items:center}
+form{display:grid;gap:16px;width:min(300px,84vw);text-align:center}
+h1{font-size:20px;margin:0;font-weight:700}
+#indice{margin:0;color:#b89a62}
+input,button{font:inherit;box-sizing:border-box;width:100%;padding:13px;border-radius:8px;text-align:center}
+input{background:#120e07;color:#ffe9bd;border:1px solid #8a6a34;font-size:18px}
+button{background:#d9b26a;color:#1a1204;border:0;font-weight:700;cursor:pointer}
+/* le code s'affiche en étoiles : le vrai champ est transparent, #etoiles est dessiné par-dessus */
+label{position:relative;display:block}
+#code:not(:placeholder-shown){color:transparent;caret-color:transparent}
+#code::selection{background:transparent;color:transparent}
+#etoiles{position:absolute;inset:0;display:grid;place-items:center;overflow:hidden;pointer-events:none;
+  color:#ffe9bd;font-size:22px;letter-spacing:4px;text-indent:4px;padding-top:6px}
+input:focus-visible,button:focus-visible{outline:2px solid #ffe9bd;outline-offset:2px}
+button:disabled{opacity:.6;cursor:default}
+#mot{min-height:1.5em;margin:0;font-size:14px}
+</style></head><body>
+<form><h1>Une petite surprise</h1>
+<p id="indice">Entrez le code pour l'ouvrir.</p>
+<label><input id="code" type="password" aria-label="Code secret" placeholder="Code secret" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" autofocus><span id="etoiles" aria-hidden="true"></span></label>
+<button>Ouvrir</button>
+<p id="mot" role="status"></p></form>
+<script>
+(() => {
+  // coffre.bin : sel (16 octets), départ (12), puis le contenu chiffré en AES-GCM
+  const TOURS = 1000000, KEY = "code:" + location.pathname;
+  const form = document.querySelector("form"), input = document.getElementById("code");
+  const button = form.querySelector("button"), say = text => { document.getElementById("mot").textContent = text; };
+  const stars = () => { document.getElementById("etoiles").textContent = "*".repeat(input.value.length); };
+  input.addEventListener("input", stars);
+  const fetchSafe = () => fetch("coffre.bin?v=caba12b3").then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); });
+  let box = fetchSafe(); box.catch(() => {});         // se télécharge pendant qu'on tape le code
+  const clean = text => text.normalize("NFD").replace(/[\u0300-\u036f\s]/g, "").toLowerCase();
+
+  async function unlock(code) {
+    let data;
+    try { data = await box; } catch { box = fetchSafe(); data = await box; }
+    const raw = await crypto.subtle.importKey("raw", new TextEncoder().encode(clean(code)), "PBKDF2", false, ["deriveKey"]);
+    const key = await crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt: data.slice(0, 16), iterations: TOURS },
+      raw, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+    try { return await crypto.subtle.decrypt({ name: "AES-GCM", iv: data.slice(16, 28) }, key, data.slice(28)); }
+    catch { return null; }                            // mauvais code
+  }
+  function open(plain) {
+    const size = new DataView(plain).getUint32(0), start = 4 + size;
+    const { page, files } = JSON.parse(new TextDecoder().decode(plain.slice(4, start)));
+    let html = page;
+    for (const f of files)
+      html = html.replaceAll(f.name, URL.createObjectURL(new Blob([plain.slice(start + f.at, start + f.at + f.size)], { type: f.type })));
+    document.open(); document.write(html); document.close();
+  }
+  async function attempt(code, quiet) {
+    button.disabled = true; say("Ouverture…");
+    try {
+      const plain = await unlock(code);
+      if (plain) {
+        try { sessionStorage.setItem(KEY, code); } catch {}
+        return open(plain);
+      }
+      try { sessionStorage.removeItem(KEY); } catch {}
+      say(quiet ? "" : "Ce n'est pas le bon code."); input.value = ""; stars(); input.focus();
+    } catch (error) {
+      console.error(error); say("Le chargement a échoué. Vérifiez la connexion et réessayez.");
+    }
+    button.disabled = false;
+  }
+  form.addEventListener("submit", e => {
+    e.preventDefault();
+    if (clean(input.value)) attempt(input.value);
+  });
+  let known = null;                                   // recharger la page ne redemande pas le code
+  try { known = sessionStorage.getItem(KEY); } catch {}
+  if (known) attempt(known, true);
+})();
+</script></body></html>
