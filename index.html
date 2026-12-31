@@ -38,7 +38,7 @@ button:disabled{opacity:.6;cursor:default}
   const button = form.querySelector("button"), say = text => { document.getElementById("mot").textContent = text; };
   const stars = () => { document.getElementById("etoiles").textContent = "*".repeat(input.value.length); };
   input.addEventListener("input", stars);
-  const fetchSafe = () => fetch("coffre.bin?v=caba12b3").then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); });
+  const fetchSafe = () => fetch("coffre.bin?v=a68db6d9").then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); });
   let box = fetchSafe(); box.catch(() => {});         // se télécharge pendant qu'on tape le code
   const clean = text => text.normalize("NFD").replace(/[\u0300-\u036f\s]/g, "").toLowerCase();
 
